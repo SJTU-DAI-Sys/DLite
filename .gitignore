@@ -22,3 +22,7 @@ checkpoints/
 .env
 .env.*
 !.env.example
+
+# Local model exports and experiment artifacts
+/model_hf/
+/tmp_exp/

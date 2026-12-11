@@ -5,14 +5,15 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "dlite-inference"
 version = "0.1.0"
-description = "DLite speculative decoding inference for Qwen3"
+description = "DLite speculative decoding inference for Qwen3, Qwen3.5, and Qwen4"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
 dependencies = [
+  "accelerate>=1.0",
   "safetensors>=0.4",
-  "torch==2.9.1",
-  "transformers==5.20.1",
+  "torch>=2.9.1",
+  "transformers>=5.20.1",
   "typing-extensions>=4.10",
 ]
 
@@ -26,8 +27,12 @@ flash-attn = ["flash-attn"]
 dev = ["pytest>=8", "ruff>=0.8"]
 benchmark = ["datasets>=3", "huggingface-hub>=0.30"]
 qwen35 = [
-  "causal-conv1d==1.7.0",
-  "flash-linear-attention[conv1d]==0.5.2",
+  "causal-conv1d>=1.7.0",
+  "flash-linear-attention[conv1d]>=0.5.2",
+]
+qwen4 = [
+  "causal-conv1d>=1.7.0",
+  "flash-linear-attention[conv1d]>=0.5.2",
 ]
 
 [tool.uv]

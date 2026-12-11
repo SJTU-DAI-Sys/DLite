@@ -295,7 +295,7 @@ class Runtime:
                         output = self.engine.draft.spec_generate(
                             target=self.target, input_ids=ids, max_new_tokens=max_tokens,
                             stop_token_ids=sorted(stop_ids), temperature=0.0,
-                            verify_block_size=self.block_size, stochastic_verification_mode="match",
+                            verify_block_size=self.block_size, verification_mode="greedy",
                             compile_serial_head=self.args.compile_sequential_head,
                             target_cache=cache)
                         generated = output[:, num_input:]

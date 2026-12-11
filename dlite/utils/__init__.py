@@ -2,7 +2,7 @@
 
 from .hidden_states import build_target_layer_ids, gather_pivot_hidden_states
 from .sampling import (
-    STOCHASTIC_VERIFICATION_MODES,
+    VERIFICATION_MODES,
     cuda_sync_time,
     rejection_sample_verify,
     sample_logits,
@@ -10,7 +10,7 @@ from .sampling import (
 )
 
 __all__ = [
-    "STOCHASTIC_VERIFICATION_MODES",
+    "VERIFICATION_MODES",
     "build_target_layer_ids",
     "cuda_sync_time",
     "gather_pivot_hidden_states",

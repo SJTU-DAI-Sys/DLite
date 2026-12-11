@@ -6,9 +6,10 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
 import torch
-from transformers import AutoModelForCausalLM, AutoTokenizer
+from transformers import AutoTokenizer
 
 from .modeling import DLiteDraftModel
+from .modeling.target_adapter import load_target
 
 
 @dataclass(frozen=True)
@@ -26,6 +27,17 @@ def _resolve_attention(attention_backend: str) -> str:
     except ImportError:
         return "sdpa"
     return "flash_attention_2"
+
+
+def render_messages(tokenizer, messages, *, enable_thinking=False, reasoning_effort=None):
+    options = {"enable_thinking": enable_thinking}
+    if reasoning_effort is not None:
+        options["reasoning_effort"] = reasoning_effort
+    ids = tokenizer.apply_chat_template(
+        list(messages), tokenize=True, add_generation_prompt=True,
+        return_dict=False, **options,
+    )
+    return torch.tensor([ids], dtype=torch.long)
 
 
 class DLiteEngine:
@@ -48,6 +60,7 @@ class DLiteEngine:
         dtype: torch.dtype = torch.bfloat16,
         attention_backend: str = "auto",
         trust_remote_code: bool = False,
+        target_device_map: str | None = None,
     ) -> DLiteEngine:
         attention = _resolve_attention(attention_backend)
         common = {
@@ -55,13 +68,18 @@ class DLiteEngine:
             "dtype": dtype,
             "trust_remote_code": trust_remote_code,
         }
-        target = AutoModelForCausalLM.from_pretrained(target_model, **common)
-        draft = DLiteDraftModel.from_pretrained(draft_model, **common)
+        draft = DLiteDraftModel.from_pretrained(draft_model, **common).to(device).eval()
+        target = load_target(
+            target_model,
+            draft,
+            device=device,
+            attention_backend=attention_backend,
+            target_device_map=target_device_map,
+            **common,
+        )
         tokenizer = AutoTokenizer.from_pretrained(
             target_model, trust_remote_code=trust_remote_code
         )
-        target = target.to(device).eval()
-        draft = draft.to(device).eval()
         return cls(target, draft, tokenizer)
 
     @torch.inference_mode()
@@ -72,7 +90,9 @@ class DLiteEngine:
         max_new_tokens: int = 512,
         temperature: float = 0.0,
         enable_thinking: bool = False,
-        stochastic_verification_mode: str = "match",
+        reasoning_effort: str | None = None,
+        top_p: float = 1.0,
+        verification_mode: str = "greedy",
         compile_sequential_head: bool = False,
         verify_block_size: int | None = None,
     ) -> GenerationResult:
@@ -82,22 +102,18 @@ class DLiteEngine:
             )
         else:
             messages = prompt
-        rendered = self.tokenizer.apply_chat_template(
-            list(messages),
-            tokenize=False,
-            add_generation_prompt=True,
-            enable_thinking=enable_thinking,
-        )
-        input_ids = self.tokenizer(rendered, return_tensors="pt").input_ids.to(
-            self.draft.device
-        )
+        input_ids = render_messages(
+            self.tokenizer, list(messages), enable_thinking=enable_thinking,
+            reasoning_effort=reasoning_effort,
+        ).to(self.draft.device)
         output_ids = self.draft.spec_generate(
             target=self.target,
             input_ids=input_ids,
             max_new_tokens=max_new_tokens,
             stop_token_ids=[self.tokenizer.eos_token_id],
             temperature=temperature,
-            stochastic_verification_mode=stochastic_verification_mode,
+            top_p=top_p,
+            verification_mode=verification_mode,
             compile_serial_head=compile_sequential_head,
             verify_block_size=verify_block_size,
         )

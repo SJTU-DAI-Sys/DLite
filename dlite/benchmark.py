@@ -11,18 +11,10 @@ from types import SimpleNamespace
 import torch
 from transformers import DynamicCache
 
-from .engine import DLiteEngine
+from .datasets import SHORT_TEXT_SAMPLE_COUNTS, load_dataset_records
+from .engine import DLiteEngine, render_messages
 from .modeling.kv_cache import make_target_cache
-
-SHORT_TEXT_SAMPLE_COUNTS = {
-    "gsm8k": 128,
-    "math500": 128,
-    "humaneval": 164,
-    "mbpp": 128,
-    "livecodebench": 128,
-    "mt-bench": 80,
-    "alpaca": 128,
-}
+from .utils import sample_logits
 
 
 def _cuda_time(device: torch.device) -> float:
@@ -40,20 +32,15 @@ def _new_target_cache(target):
         return DynamicCache()
 
 
-def _sample(logits: torch.Tensor, temperature: float) -> torch.Tensor:
-    if temperature < 1e-5:
-        return logits.argmax(dim=-1)
-    probabilities = torch.softmax(logits / temperature, dim=-1)
-    shape = probabilities.shape[:-1]
-    return torch.multinomial(
-        probabilities.reshape(-1, probabilities.shape[-1]), 1
-    ).view(*shape)
+def _sample(logits: torch.Tensor, temperature: float, top_p: float = 1.0) -> torch.Tensor:
+    return sample_logits(logits, temperature, top_p)
 
 
 @torch.inference_mode()
 def target_generate(
     target, input_ids, max_new_tokens, stop_token_ids, temperature,
     preallocate_kv_cache=False,
+    top_p=1.0,
 ):
     batch_size = input_ids.shape[0]
     num_input_tokens = input_ids.shape[1]
@@ -72,208 +59,37 @@ def target_generate(
         logits_to_keep=1,
         output_hidden_states=False,
     )
-    next_token = _sample(output.logits, temperature)
+    next_token = _sample(output.logits, temperature, top_p)
     started = _cuda_time(target.device)
-    cursor = num_input_tokens
-    stop_tensor = torch.tensor(stop_token_ids, device=input_ids.device)
-    while cursor < max_length:
-        cursor += 1
-        if stop_tensor.numel() and bool(torch.isin(next_token, stop_tensor).all()):
+    cur_len = num_input_tokens
+    stop_token_ids = set(stop_token_ids or ())
+    while cur_len < max_length:
+        cur_len += 1
+        if stop_token_ids and all(
+            token_id in stop_token_ids for token_id in next_token.view(-1).tolist()
+        ):
             break
-        if cursor >= max_length:
+        if cur_len >= max_length:
             break
         output = target(
             next_token,
-            position_ids=positions[:, cursor - 1 : cursor],
+            position_ids=positions[:, cur_len - 1 : cur_len],
             past_key_values=cache,
             use_cache=True,
             logits_to_keep=1,
             output_hidden_states=False,
         )
-        next_token = _sample(output.logits, temperature)
+        next_token = _sample(output.logits, temperature, top_p)
     elapsed = _cuda_time(target.device) - started
     return SimpleNamespace(
-        num_output_tokens=cursor - num_input_tokens,
+        num_output_tokens=cur_len - num_input_tokens,
         decode_seconds=elapsed,
     )
 
 
-def _load_livecodebench():
-    from datasets import load_dataset
-    from huggingface_hub import hf_hub_download
 
-    files = [
-        hf_hub_download(
-            repo_id="livecodebench/code_generation_lite",
-            filename=f"test{suffix}.jsonl",
-            repo_type="dataset",
-        )
-        for suffix in ("", "2", "3", "4", "5", "6")
-    ]
-    return load_dataset("json", data_files={"test": files})["test"]
-
-
-def _format_livecodebench(row):
-    system = (
-        "You are an expert Python programmer. You will be given a question "
-        "(problem specification) and will generate a correct Python program that "
-        "matches the specification and passes all tests. You will NOT return "
-        "anything except for the program"
-    )
-    if row.get("starter_code"):
-        format_message = "### Format: Use the following code structure:"
-        code = f"```python\n{row['starter_code']}\n```"
-    else:
-        format_message = "### Format: Write your code in the following format:"
-        code = "```python\n# YOUR CODE HERE\n```"
-    return (
-        f"{system}\n\n### Question:\n{row['question_content']}\n\n"
-        f"{format_message}\n{code}\n\n"
-        "### Answer: (use the provided format with backticks)"
-    )
-
-
-def _load_short_dataset(name: str):
-    from datasets import load_dataset
-
-    if name == "gsm8k":
-        data = load_dataset("openai/gsm8k", "main", split="test")
-        return [
-            {
-                "turns": [
-                    f"{row['question']}\nPlease reason step by step, and put your final answer within \\boxed{{}}."
-                ]
-            }
-            for row in data
-        ]
-    if name == "math500":
-        data = load_dataset("HuggingFaceH4/MATH-500", split="test")
-        return [
-            {
-                "turns": [
-                    f"{row['problem']}\nPlease reason step by step, and put your final answer within \\boxed{{}}."
-                ]
-            }
-            for row in data
-        ]
-    if name == "aime25":
-        data = load_dataset("MathArena/aime_2025", split="train")
-        return [
-            {
-                "turns": [
-                    f"{row['problem']}\nPlease reason step by step, and put your final answer within \\boxed{{}}."
-                ]
-            }
-            for row in data
-        ]
-    if name == "humaneval":
-        data = load_dataset("openai/openai_humaneval", split="test")
-        return [
-            {
-                "turns": [
-                    "Write a solution to the following problem and make sure that it passes the tests:\n```python\n"
-                    + row["prompt"]
-                    + "\n```"
-                ]
-            }
-            for row in data
-        ]
-    if name == "mbpp":
-        data = load_dataset("google-research-datasets/mbpp", "sanitized", split="test")
-        return [{"turns": [row["prompt"]]} for row in data]
-    if name == "livecodebench":
-        return [
-            {"turns": [_format_livecodebench(row)]} for row in _load_livecodebench()
-        ]
-    if name == "mt-bench":
-        data = load_dataset("HuggingFaceH4/mt_bench_prompts", split="train")
-        return [{"turns": list(row["prompt"])} for row in data]
-    if name == "alpaca":
-        data = load_dataset("tatsu-lab/alpaca", split="train")
-        return [
-            {
-                "turns": [
-                    f"{row['instruction']}\n\nInput:\n{row['input']}"
-                    if row["input"]
-                    else row["instruction"]
-                ]
-            }
-            for row in data
-        ]
-    raise ValueError(f"Unsupported short-text dataset: {name}")
-
-
-def _resolve_dataset_path(name: str, dataset_path_file: Path | None) -> Path:
-    direct = Path(name)
-    if direct.exists():
-        return direct
-    if dataset_path_file is None:
-        raise ValueError(f"Dataset {name!r} requires --dataset-path-file")
-    paths = json.loads(dataset_path_file.read_text(encoding="utf-8"))
-    if name not in paths:
-        raise KeyError(f"Dataset {name!r} is missing from {dataset_path_file}")
-    return Path(paths[name])
-
-
-def _load_long_dataset(name: str, dataset_path_file: Path | None):
-    path = _resolve_dataset_path(name, dataset_path_file)
-    if path.suffix == ".jsonl":
-        serialized = path.read_text(encoding="utf-8")
-        if serialized.lstrip("\ufeff").lstrip().startswith("["):
-            rows = json.loads(serialized)
-        else:
-            rows = [
-                json.loads(line) for line in serialized.splitlines() if line.strip()
-            ]
-    elif path.suffix == ".json":
-        rows = json.loads(path.read_text(encoding="utf-8"))
-    else:
-        raise ValueError(f"Unsupported long-text dataset file: {path}")
-    return [
-        {"turns": [f"{row['context']}\n\nQuestion: {row['question']}"]} for row in rows
-    ]
-
-
-def load_dataset_records(
-    *,
-    dataset: str | None,
-    prompts: Path | None,
-    dataset_path_file: Path | None,
-    max_samples: int | None,
-):
-    if prompts is not None:
-        with prompts.open(encoding="utf-8") as handle:
-            records = []
-            for line in handle:
-                if line.strip():
-                    row = json.loads(line)
-                    records.append({"turns": row.get("turns") or [row["prompt"]]})
-        dataset_name = prompts.stem
-    elif dataset in SHORT_TEXT_SAMPLE_COUNTS:
-        dataset_name = str(dataset)
-        records = _load_short_dataset(dataset_name)
-        if max_samples is None:
-            max_samples = SHORT_TEXT_SAMPLE_COUNTS[dataset_name]
-    elif dataset and dataset.startswith("longbench_v2_"):
-        dataset_name = dataset
-        records = _load_long_dataset(dataset_name, dataset_path_file)
-    else:
-        raise ValueError(f"Unsupported dataset: {dataset!r}")
-    if max_samples is not None and len(records) > max_samples:
-        indices = list(range(len(records)))
-        random.Random(0).shuffle(indices)
-        records = [records[index] for index in indices[:max_samples]]
-    return dataset_name, records
-
-
-def _render_messages(tokenizer, messages):
-    text = tokenizer.apply_chat_template(
-        messages,
-        tokenize=False,
-        add_generation_prompt=True,
-        enable_thinking=False,
-    )
-    return tokenizer.encode(text, return_tensors="pt", add_special_tokens=False)
+def _render_messages(tokenizer, messages, *, enable_thinking=False, reasoning_effort=None):
+    return render_messages(tokenizer, messages, enable_thinking=enable_thinking, reasoning_effort=reasoning_effort)
 
 
 def main() -> None:
@@ -289,13 +105,19 @@ def main() -> None:
     parser.add_argument("--max-samples", type=int)
     parser.add_argument("--max-new-tokens", type=int, default=512)
     parser.add_argument("--temperature", type=float, default=0.0)
+    parser.add_argument("--top-p", type=float, default=1.0)
+    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--enable-thinking", action="store_true")
+    parser.add_argument("--reasoning-effort", choices=["off", "low", "medium", "high", "xhigh"])
+    parser.add_argument("--target-device-map", choices=["auto", "balanced", "balanced_low_0", "sequential"])
+    parser.add_argument("--trust-remote-code", action="store_true")
     parser.add_argument(
         "--attention-backend",
         default="auto",
         choices=["auto", "eager", "sdpa", "flash_attention_2"],
     )
     parser.add_argument(
-        "--verification-mode", default="match", choices=["match", "rejection"]
+        "--verification-mode", default="greedy", choices=["greedy", "rejection"]
     )
     parser.add_argument("--compile-sequential-head", action="store_true")
     parser.add_argument(
@@ -307,9 +129,11 @@ def main() -> None:
     if args.max_samples is not None and args.max_samples < 1:
         parser.error("--max-samples must be at least 1")
 
-    random.seed(0)
-    torch.manual_seed(0)
-    torch.cuda.manual_seed_all(0)
+    if not 0 < args.top_p <= 1:
+        parser.error("--top-p must be in (0, 1]")
+    random.seed(args.seed)
+    torch.manual_seed(args.seed)
+    torch.cuda.manual_seed_all(args.seed)
     dataset_name, records = load_dataset_records(
         dataset=args.dataset,
         prompts=args.prompts,
@@ -320,13 +144,16 @@ def main() -> None:
         args.target_model,
         args.draft_model,
         attention_backend=args.attention_backend,
+        target_device_map=args.target_device_map,
+        trust_remote_code=args.trust_remote_code,
     )
     stop_token_ids = [
         token_id for token_id in [engine.tokenizer.eos_token_id] if token_id is not None
     ]
 
     warmup_ids = _render_messages(
-        engine.tokenizer, [{"role": "user", "content": "Warmup."}]
+        engine.tokenizer, [{"role": "user", "content": "Warmup."}],
+        enable_thinking=args.enable_thinking, reasoning_effort=args.reasoning_effort,
     ).to(engine.target.device)
     target_generate(
         engine.target,
@@ -335,6 +162,7 @@ def main() -> None:
         stop_token_ids,
         args.temperature,
         args.preallocate_kv_cache,
+        top_p=args.top_p,
     )
     engine.draft.spec_generate(
         target=engine.target,
@@ -342,7 +170,8 @@ def main() -> None:
         max_new_tokens=min(16, args.max_new_tokens),
         stop_token_ids=stop_token_ids,
         temperature=args.temperature,
-        stochastic_verification_mode=args.verification_mode,
+        top_p=args.top_p,
+        verification_mode=args.verification_mode,
         compile_serial_head=args.compile_sequential_head,
         target_cache=(
             make_target_cache(
@@ -355,15 +184,11 @@ def main() -> None:
 
     turns = []
     acceptance_lengths = []
-    generated_tokens = 0
-    baseline_tokens = 0
-    baseline_seconds = 0.0
-    dlite_seconds = 0.0
     for sample_index, record in enumerate(records):
-        messages = []
+        messages = list(record.get("messages", []))
         for turn_index, question in enumerate(record["turns"]):
             messages.append({"role": "user", "content": question})
-            input_ids = _render_messages(engine.tokenizer, messages).to(
+            input_ids = _render_messages(engine.tokenizer, messages, enable_thinking=args.enable_thinking, reasoning_effort=args.reasoning_effort).to(
                 engine.target.device
             )
             baseline = target_generate(
@@ -373,6 +198,7 @@ def main() -> None:
                 stop_token_ids,
                 args.temperature,
                 args.preallocate_kv_cache,
+                top_p=args.top_p,
             )
             speculative_ids = engine.draft.spec_generate(
                 target=engine.target,
@@ -380,7 +206,8 @@ def main() -> None:
                 max_new_tokens=args.max_new_tokens,
                 stop_token_ids=stop_token_ids,
                 temperature=args.temperature,
-                stochastic_verification_mode=args.verification_mode,
+                top_p=args.top_p,
+                verification_mode=args.verification_mode,
                 compile_serial_head=args.compile_sequential_head,
                 target_cache=(
                     make_target_cache(
@@ -391,19 +218,31 @@ def main() -> None:
             )
             generated = speculative_ids[:, input_ids.shape[1] :]
             stats = engine.draft.get_last_decode_stats()
-            speculative_seconds = float(stats["decode_wall_time"])
             num_tokens = int(generated.shape[1])
-            generated_tokens += num_tokens
-            baseline_tokens += int(baseline.num_output_tokens)
-            baseline_seconds += float(baseline.decode_seconds)
-            dlite_seconds += speculative_seconds
             acceptance_lengths.extend(stats.get("accept_lengths", []))
             output_text = engine.tokenizer.decode(
                 generated[0], skip_special_tokens=True
             )
-            messages.append({"role": "assistant", "content": output_text})
+            raw_text = engine.tokenizer.decode(generated[0], skip_special_tokens=False)
+            # for Qwen3/3.5
+            if "</think>" in raw_text:
+                reasoning, body = raw_text.split("</think>", 1)
+                for token in ("<|im_end|>", "<|endoftext|>"):
+                    body = body.removesuffix(token)
+                messages.append({"role": "assistant", "content": body, "reasoning_content": reasoning.removeprefix("<think>")})
+            # for Qwen4
+            elif args.enable_thinking and engine.target.config.model_type == "qwen4_moe":
+                reasoning = raw_text.removeprefix("<think>")
+                for token in ("<|im_end|>", "<|endoftext|>"):
+                    reasoning = reasoning.removesuffix(token)
+                messages.append({"role": "assistant", "content": "", "reasoning_content": reasoning})
+            else:
+                messages.append({"role": "assistant", "content": output_text})
             turn = {
                 "sample": sample_index,
+                "id": record.get("id", f"{dataset_name}:{sample_index}"),
+                "output_ids": generated[0].tolist(),
+                "text": output_text,
                 "turn": turn_index,
                 "input_tokens": int(input_ids.shape[1]),
                 "output_tokens": num_tokens,
@@ -413,21 +252,9 @@ def main() -> None:
             turns.append(turn)
             print(json.dumps(turn, ensure_ascii=False), flush=True)
 
-    baseline_s_per_token = baseline_seconds / max(baseline_tokens, 1)
-    dlite_s_per_token = dlite_seconds / max(generated_tokens, 1)
     report = {
         "dataset": dataset_name,
-        "target_model": args.target_model,
-        "draft_model": args.draft_model,
         "samples": len(records),
-        "turns": len(turns),
-        "max_new_tokens": args.max_new_tokens,
-        "temperature": args.temperature,
-        "attention_backend": args.attention_backend,
-        "preallocate_kv_cache": args.preallocate_kv_cache,
-        "baseline_tokens_per_second": baseline_tokens / max(baseline_seconds, 1e-30),
-        "dlite_tokens_per_second": generated_tokens / max(dlite_seconds, 1e-30),
-        "token_weighted_speedup": baseline_s_per_token / max(dlite_s_per_token, 1e-30),
         "mean_accept_length": sum(acceptance_lengths) / max(len(acceptance_lengths), 1),
         "turn_results": turns,
     }

@@ -7,7 +7,7 @@ import time
 import torch
 
 
-STOCHASTIC_VERIFICATION_MODES = ("match", "rejection")
+VERIFICATION_MODES = ("greedy", "rejection")
 
 
 def cuda_sync_time(device: torch.device) -> float:
@@ -17,37 +17,38 @@ def cuda_sync_time(device: torch.device) -> float:
     return time.perf_counter()
 
 
-def sample_logits(logits: torch.Tensor, temperature: float = 0.0) -> torch.Tensor:
-    """Sample token IDs, using argmax for effectively zero temperature."""
+def sample_logits(logits: torch.Tensor, temperature: float = 0.0, top_p: float = 1.0) -> torch.Tensor:
+    """Sample from the temperature-scaled nucleus distribution."""
     if temperature < 1e-5:
         return torch.argmax(logits, dim=-1)
-    batch_size, sequence_length, vocab_size = logits.shape
-    probabilities = torch.softmax(
-        logits.reshape(-1, vocab_size).float() / temperature,
-        dim=-1,
-    )
-    return torch.multinomial(probabilities, num_samples=1).view(
-        batch_size, sequence_length
-    )
+    probabilities = _logits_to_probs(logits, temperature, top_p)
+    return _sample_from_probs(probabilities)
 
 
 def validate_verification_mode(mode: str) -> str:
     mode = str(mode).lower()
-    if mode not in STOCHASTIC_VERIFICATION_MODES:
+    if mode not in VERIFICATION_MODES:
         raise ValueError(
-            f"Unknown stochastic verification mode {mode!r}; expected one of "
-            f"{STOCHASTIC_VERIFICATION_MODES}."
+            f"Unknown verification mode {mode!r}; expected one of "
+            f"{VERIFICATION_MODES}."
         )
     return mode
 
 
-def _logits_to_probs(logits: torch.Tensor, temperature: float) -> torch.Tensor:
+def _logits_to_probs(logits: torch.Tensor, temperature: float, top_p: float = 1.0) -> torch.Tensor:
     if temperature < 1e-5:
         return torch.nn.functional.one_hot(
             torch.argmax(logits, dim=-1),
             num_classes=logits.shape[-1],
         ).float()
-    return torch.softmax(logits.float() / float(temperature), dim=-1)
+    probabilities = torch.softmax(logits.float() / float(temperature), dim=-1)
+    if top_p < 1.0:
+        sorted_probs, indices = probabilities.sort(dim=-1, descending=True)
+        keep = sorted_probs.cumsum(-1) - sorted_probs < top_p
+        sorted_probs = sorted_probs * keep
+        sorted_probs = sorted_probs / sorted_probs.sum(-1, keepdim=True)
+        probabilities = torch.zeros_like(probabilities).scatter(-1, indices, sorted_probs)
+    return probabilities
 
 
 def _sample_from_probs(probs: torch.Tensor) -> torch.Tensor:
@@ -76,6 +77,7 @@ def rejection_sample_verify(
     draft_logits: torch.Tensor,
     target_logits: torch.Tensor,
     temperature: float,
+    top_p: float = 1.0,
 ) -> tuple[int, torch.Tensor]:
     """Verify one batch-size-one block with speculative rejection sampling."""
     if temperature < 1e-5:
@@ -94,11 +96,11 @@ def rejection_sample_verify(
     if draft_logits.shape[-1] != target_logits.shape[-1]:
         raise ValueError("draft and target logits must use the same vocabulary.")
 
-    target_probs = _logits_to_probs(target_logits, temperature)
+    target_probs = _logits_to_probs(target_logits, temperature, top_p)
     if proposal_count == 0:
         return 0, _sample_from_probs(target_probs[:, 0, :])
 
-    draft_probs = _logits_to_probs(draft_logits, temperature)
+    draft_probs = _logits_to_probs(draft_logits, temperature, top_p)
     token_index = proposed_tokens.unsqueeze(-1)
     selected_target = (
         target_probs[:, :proposal_count, :]
@@ -126,7 +128,7 @@ def rejection_sample_verify(
 
 
 __all__ = [
-    "STOCHASTIC_VERIFICATION_MODES",
+    "VERIFICATION_MODES",
     "cuda_sync_time",
     "rejection_sample_verify",
     "sample_logits",

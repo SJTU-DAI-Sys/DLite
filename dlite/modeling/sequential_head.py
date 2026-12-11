@@ -14,14 +14,13 @@ import torch
 from torch import nn
 
 
+from ..utils.sampling import sample_logits
+
 SEQUENTIAL_HEAD_TYPES = ("rnn",)
 
 
-def _sample_tokens(logits: torch.Tensor, temperature: float) -> torch.Tensor:
-    if temperature < 1e-5:
-        return torch.argmax(logits, dim=-1)
-    probs = torch.softmax(logits.float() / temperature, dim=-1)
-    return torch.multinomial(probs, num_samples=1).squeeze(-1)
+def _sample_tokens(logits: torch.Tensor, temperature: float, top_p: float = 1.0) -> torch.Tensor:
+    return sample_logits(logits, temperature, top_p)
 
 
 class DLiteSequentialHead(nn.Module):
@@ -249,6 +248,7 @@ class DLiteSequentialHead(nn.Module):
         hidden_states: torch.Tensor,
         first_prev_token_ids: torch.Tensor,
         temperature: float = 0.0,
+        top_p: float = 1.0,
         initial_prev_token_ids: Optional[torch.Tensor] = None,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         """Serially sample one DLite prediction block.
@@ -286,7 +286,7 @@ class DLiteSequentialHead(nn.Module):
                 state=state,
             )
             step_logits = self.project_logits(latent)
-            next_token_ids = _sample_tokens(step_logits, float(temperature))
+            next_token_ids = _sample_tokens(step_logits, float(temperature), top_p)
             sampled_tokens.append(next_token_ids.unsqueeze(1))
             final_logits.append(step_logits.unsqueeze(1))
             prev_token_ids = next_token_ids

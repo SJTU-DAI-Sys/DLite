@@ -20,9 +20,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--max-new-tokens", type=int, default=512)
     parser.add_argument("--temperature", type=float, default=0.0)
+    parser.add_argument("--top-p", type=float, default=1.0)
+    parser.add_argument("--reasoning-effort", choices=["off", "low", "medium", "high", "xhigh"])
+    parser.add_argument("--target-device-map", choices=["auto", "balanced", "balanced_low_0", "sequential"])
     parser.add_argument("--enable-thinking", action="store_true")
     parser.add_argument(
-        "--verification-mode", choices=["match", "rejection"], default="match"
+        "--verification-mode", choices=["greedy", "rejection"], default="greedy"
     )
     parser.add_argument("--compile-sequential-head", action="store_true")
     parser.add_argument("--verify-block-size", type=int)
@@ -39,13 +42,16 @@ def main() -> None:
         dtype=torch.bfloat16,
         attention_backend=args.attention_backend,
         trust_remote_code=args.trust_remote_code,
+        target_device_map=args.target_device_map,
     )
     result = engine.generate(
         args.prompt,
         max_new_tokens=args.max_new_tokens,
         temperature=args.temperature,
+        top_p=args.top_p,
+        reasoning_effort=args.reasoning_effort,
         enable_thinking=args.enable_thinking,
-        stochastic_verification_mode=args.verification_mode,
+        verification_mode=args.verification_mode,
         compile_sequential_head=args.compile_sequential_head,
         verify_block_size=args.verify_block_size,
     )

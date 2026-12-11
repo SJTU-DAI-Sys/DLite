@@ -1,32 +1,8 @@
-<p align="center">
-  <img src="assets/dlite.svg" alt="DLite logo" width="480">
-</p>
+![DLite logo](assets/dlite.svg)
 
-<h1 align="center">DLite: History-free Speculative Decoding for Agentic AI</h1>
+# DLite: History-free Speculative Decoding for Agentic AI
 
-<p align="center">
-  <a href="https://github.com/SJTU-DAI-Sys/DLite">
-    <img src="https://img.shields.io/badge/GitHub-DLite-181717.svg?logo=github" alt="GitHub repository">
-  </a>
-  <a href="https://huggingface.co/collections/SJTU-DAI-Sys/dlite">
-    <img src="https://img.shields.io/badge/Hugging%20Face-Models-FFD21E.svg?logo=huggingface" alt="Hugging Face models">
-  </a>
-  <a href="https://arxiv.org/pdf/2610.23787">
-    <img src="https://img.shields.io/badge/Paper-PDF-B31B1B.svg" alt="Read the paper">
-  </a>
-  <a href="pyproject.toml">
-    <img src="https://img.shields.io/badge/Version-v0.1.0-orange.svg" alt="Version 0.1.0">
-  </a>
-  <a href="LICENSE">
-    <img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="MIT license">
-  </a>
-  <a href="https://github.com/SJTU-DAI-Sys/DLite/issues">
-    <img src="https://img.shields.io/badge/Feedback-Issues-green.svg?logo=github" alt="Issues and feedback">
-  </a>
-  <a href="https://github.com/SJTU-DAI-Sys/DLite/pulls">
-    <img src="https://img.shields.io/badge/Contributions-welcome-brightgreen.svg?style=flat" alt="Contributions welcome">
-  </a>
-</p>
+[![GitHub repository](https://img.shields.io/badge/GitHub-DLite-181717.svg?logo=github)](https://github.com/SJTU-DAI-Sys/DLite) [](https://huggingface.co/collections/SJTU-DAI-Sys/dlite)[![Hugging Face models](https://img.shields.io/badge/Hugging%20Face-Models-FFD21E.svg?logo=huggingface)](https://huggingface.co/collections/SJTU-DAI-Sys/dlite)[ ](https://huggingface.co/collections/SJTU-DAI-Sys/dlite)[![Read the paper](https://img.shields.io/badge/Paper-PDF-B31B1B.svg)](https://arxiv.org/pdf/2610.23787)[ ](https://huggingface.co/collections/SJTU-DAI-Sys/dlite)[![Version 0.1.0](https://img.shields.io/badge/Version-v0.1.0-orange.svg)](pyproject.toml)[ ](https://huggingface.co/collections/SJTU-DAI-Sys/dlite)[![MIT license](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)[ ](https://huggingface.co/collections/SJTU-DAI-Sys/dlite)[![Issues and feedback](https://img.shields.io/badge/Feedback-Issues-green.svg?logo=github)](https://github.com/SJTU-DAI-Sys/DLite/issues)[ ](https://huggingface.co/collections/SJTU-DAI-Sys/dlite)[![Contributions welcome](https://img.shields.io/badge/Contributions-welcome-brightgreen.svg?style=flat)](https://github.com/SJTU-DAI-Sys/DLite/pulls)
 
 **DLite** is a history-free speculative decoding framework for agentic AI.
 It reuses contextual hidden states from the target model to predict draft tokens
@@ -34,10 +10,10 @@ without maintaining a historical draft KV cache. A lightweight sequential head
 restores dependencies within each speculative block, while a two-stage training
 strategy aligns the draft model with the target model.
 
-This repository provides the inference release for Qwen3 and Qwen3.5, including a Python API, a CLI, and a JSONL throughput benchmark. We provide a full-stack training and evaluation framework for DLite and other popular speculative decoding methods such as DFlash and DSpark in [LiteSpec](https://github.com/SJTU-DAI-Sys/LiteSpec). Draft checkpoints are available in our [Hugging Face collection](https://huggingface.co/collections/SJTU-DAI-Sys/dlite).
-
+This repository provides the inference release for Qwen3, Qwen3.5, and Qwen4, including a Python API, a CLI, and a JSONL throughput benchmark. We provide a full-stack training and evaluation framework for DLite and other popular speculative decoding methods such as DFlash and DSpark in [LiteSpec](https://github.com/SJTU-DAI-Sys/LiteSpec). Draft checkpoints are available in our [Hugging Face collection](https://huggingface.co/collections/SJTU-DAI-Sys/dlite).
 
 ## 🗺️ Roadmap
+
 - [x] Release the script for agentic benchmark.
 - [ ] Integrate DLite into [SGLang](https://github.com/sgl-project/sglang).
 - [ ] Integrate DLite into [vLLM](https://github.com/vllm-project/vllm).
@@ -48,10 +24,7 @@ serving integrations, benchmarks, and inference optimizations are welcome throug
 [issues](https://github.com/SJTU-DAI-Sys/DLite/issues) and
 [pull requests](https://github.com/SJTU-DAI-Sys/DLite/pulls).
 
-
 ## ⚡ Performance
-
-
 
 ### Evaluation
 
@@ -102,16 +75,14 @@ DLite draft checkpoints are paired with specific target models. The
 [Hugging Face collection](https://huggingface.co/collections/SJTU-DAI-Sys/dlite)
 currently lists the following repositories:
 
-
 | Target model                                         | DLite draft checkpoint                                                                | Availability      |
 | ---------------------------------------------------- | ------------------------------------------------------------------------------------- | ----------------- |
 | [Qwen3-4B](https://huggingface.co/Qwen/Qwen3-4B)     | [SJTU-DAI-Sys/Qwen3-4B-DLite](https://huggingface.co/SJTU-DAI-Sys/Qwen3-4B-DLite)     | Weights available |
 | [Qwen3-8B](https://huggingface.co/Qwen/Qwen3-8B)     | [SJTU-DAI-Sys/Qwen3-8B-DLite](https://huggingface.co/SJTU-DAI-Sys/Qwen3-8B-DLite)     | Weights available |
 | [Qwen3-14B](https://huggingface.co/Qwen/Qwen3-14B)   | [SJTU-DAI-Sys/Qwen3-14B-DLite](https://huggingface.co/SJTU-DAI-Sys/Qwen3-14B-DLite)   | Weights available |
 | [Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B) | [SJTU-DAI-Sys/Qwen3.5-4B-DLite](https://huggingface.co/SJTU-DAI-Sys/Qwen3.5-4B-DLite) | Weights available |
-
-
-The Python API and CLI support Qwen3 and text-only Qwen3.5 targets.
+| [Qwen3.5-9B](https://huggingface.co/Qwen/Qwen3.5-9B) | [SJTU-DAI-Sys/Qwen3.5-9B-DLite](https://huggingface.co/SJTU-DAI-Sys/Qwen3.5-9B-DLite) | Weights available |
+| [Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B) | [SJTU-DAI-Sys/Qwen4-35B-A3B-DLite](https://huggingface.co/SJTU-DAI-Sys/Qwen4-35B-A3B-DLite) | Weights available |
 
 
 
@@ -121,15 +92,16 @@ The Python API and CLI support Qwen3 and text-only Qwen3.5 targets.
 pip install -e .
 ```
 
-For Qwen3.5 inference and the standard dataset benchmark, install the matching
-extras with `pip install -e ".[qwen35,benchmark]"`.
+For Qwen3.5 / Qwen4 inference and the standard dataset benchmark, install the
+matching extras with `pip install -e ".[qwen35,benchmark]"` (or
+`pip install -e ".[qwen4,benchmark]"`). Native Qwen4 (`qwen4_moe`) requires a
+`transformers` release (or source build from `main`) that includes `qwen4_moe`.
 
 FlashAttention 2 is optional. When installed, `attention_backend="auto"` uses
-it; otherwise DLite falls back to SDPA.
+it for supported models; otherwise (including Qwen4, which defaults to SDPA)
+DLite falls back to SDPA.
 
 ## 🚀 Quick Start
-
-
 
 ### Python API
 
@@ -161,7 +133,7 @@ dlite \
 ```
 
 For stochastic decoding, set a positive `--temperature` and optionally use
-`--verification-mode rejection`. Greedy decoding uses `match` verification.
+`--verification-mode rejection`. Greedy decoding uses `greedy` verification.
 
 ## 📊 Benchmarking
 
@@ -176,15 +148,6 @@ dlite-benchmark \
   --output "$OUTPUT"
 ```
 
-LongBench aliases can be resolved with `--dataset-path-file`. The report runs
-target-only and DLite decoding on identical prompts and includes token-weighted
-speedup, throughput, and mean accepted block length.
-LongBench files that use a `.jsonl` suffix but contain a pretty-printed JSON
-array are parsed as arrays; reported samples count JSON records rather than
-physical text lines. The input files are not rewritten.
-Verification evaluates each draft block in one target forward pass. The benchmark
-does not compare target and DLite output tokens. Throughput uses each method's
-own generated-token count. Reports are saved to the path supplied with `--output`.
 
 For long-context speed tests, use `--attention-backend flash_attention_2` and
 `--preallocate-kv-cache`.
@@ -198,10 +161,12 @@ dlite/
 ├── engine.py          # Public loading and generation API
 ├── cli.py             # `dlite` command
 ├── benchmark.py       # `dlite-benchmark` command
+├── datasets.py        # Benchmark dataset loaders
 ├── modeling/
-│   ├── dlite.py       # Qwen3 DLite model and decoding loop
-│   ├── qwen3.py       # Attention and decoder layers
-│   └── sequential_head.py
+│   ├── dlite.py            # DLite draft model and decoding loop
+│   ├── qwen3dlitelayer.py  # Draft attention and decoder layers
+│   ├── sequential_head.py
+│   └── target_adapter.py   # Target loading and architecture adapters
 └── utils/
     ├── hidden_states.py
     └── sampling.py
@@ -211,6 +176,7 @@ Model classes are available from `dlite.modeling`; normal users only need the
 top-level `DLiteEngine` API.
 
 ## Citation
+
 ```bibtex
 @article{xu2026dlite,
   title={DLite: History-free Speculative Decoding for Agentic AI},
